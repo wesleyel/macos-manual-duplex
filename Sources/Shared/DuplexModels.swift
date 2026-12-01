@@ -358,8 +358,8 @@ public enum PDFDuplexPlanner {
     ///   over to read face-up puts Sheet 1 (1/2) on top in natural reading order.
     ///   User takes the stack and flips it end-over-end along the SHORT edge (沿短边直接翻转),
     ///   placing the blank side facing forward/up into the rear paper tray:
-    ///   Long-edge binding (`DuplexNoTumble`): 0 deg rotation on Pass 2.
-    ///   Short-edge binding (`DuplexTumble`): 180 deg rotation on Pass 2.
+    ///   Long-edge binding (`DuplexNoTumble`): 180 deg rotation on Pass 2.
+    ///   Short-edge binding (`DuplexTumble`): 0 deg rotation on Pass 2.
     ///
     /// - FrontFaceDown (cassette laser printer):
     ///   Both passes use `OutputOrder=Normal`.
@@ -375,7 +375,13 @@ public enum PDFDuplexPlanner {
         guard pageCount >= 2, duplexMode != .off else { return nil }
 
         let safeCopies = max(1, copies)
-        let rotatePass2 = (duplexMode == .shortEdge)
+        let rotatePass2: Bool
+        switch flipMode {
+        case .rearFaceUp:
+            rotatePass2 = (duplexMode == .longEdge)
+        case .frontFaceDown:
+            rotatePass2 = (duplexMode == .shortEdge)
+        }
         let isOdd = (pageCount % 2 == 1)
 
         // Build per-sheet front/back pairs for one copy

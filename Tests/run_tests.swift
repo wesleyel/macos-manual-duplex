@@ -101,7 +101,7 @@ private func runAllTests() {
     let doc4 = makeSamplePDF(pages: ["PAGE_1", "PAGE_2", "PAGE_3", "PAGE_4"], size: a4)
     assertTrue(PDFDuplexPlanner.buildSplitPlan(source: doc4, duplexMode: .off, flipMode: .rearFaceUp, copies: 1, collate: true) == nil, "Duplex off should bypass split")
 
-    // 3. 4-page Long-Edge RearFaceUp: Normal output order + 0 deg rotation on Pass 2 (with short-edge flip)
+    // 3. 4-page Long-Edge RearFaceUp: Normal output order + 180 deg rotation on Pass 2 (with short-edge flip)
     let plan4 = PDFDuplexPlanner.buildSplitPlan(source: doc4, duplexMode: .longEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
     assertTrue(plan4.hasTrailingBlank == false, "4 pages should not have trailing blank")
     assertTrue(plan4.pass1OutputOrder == "Normal" && plan4.pass2OutputOrder == "Normal", "RearFaceUp must use Normal output order for natural reading stack")
@@ -110,7 +110,7 @@ private func runAllTests() {
     assertTrue(p4_1.pageCount == 2 && p4_2.pageCount == 2, "Expected 2 sheets each")
     assertTrue(pageText(p4_1, 0) == "PAGE_1" && pageText(p4_1, 1) == "PAGE_3", "Pass 1 should be [1, 3]")
     assertTrue(pageText(p4_2, 0) == "PAGE_2" && pageText(p4_2, 1) == "PAGE_4", "Pass 2 should be [2, 4]")
-    assertTrue(p4_2.page(at: 0)?.rotation == 0 && p4_2.page(at: 1)?.rotation == 0, "RearFaceUp Long-edge Pass 2 rotation should be 0 with short-edge flip")
+    assertTrue(p4_2.page(at: 0)?.rotation == 180 && p4_2.page(at: 1)?.rotation == 180, "RearFaceUp Long-edge Pass 2 rotation should be 180 with short-edge flip")
     let sim4 = simulateRearFaceUpStack(plan: plan4)
     assertTrue(sim4.count == 2 && sim4[0] == ("PAGE_1", "PAGE_2") && sim4[1] == ("PAGE_3", "PAGE_4"), "4-page stack must be in natural order [(1,2),(3,4)]")
 
@@ -120,7 +120,7 @@ private func runAllTests() {
     assertTrue(plan7.hasTrailingBlank == true, "7 pages should have trailing blank")
     let p7_2 = roundTrip(plan7.pass2Document)
     assertTrue(p7_2.pageCount == 4, "7 pages needs 4 sheets")
-    assertTrue(p7_2.page(at: 3)?.rotation == 0, "Blank trailing page rotation should be 0 for long-edge")
+    assertTrue(p7_2.page(at: 3)?.rotation == 180, "Blank trailing page rotation should be 180 for long-edge")
     let blankBox = p7_2.page(at: 3)!.bounds(for: .mediaBox)
     assertTrue(abs(blankBox.width - a4.width) < 0.5 && abs(blankBox.height - a4.height) < 0.5, "Blank page size must match A4, got \(blankBox)")
     let sim7 = simulateRearFaceUpStack(plan: plan7)
@@ -133,11 +133,11 @@ private func runAllTests() {
         "7-page stack must read top-to-bottom as (1,2), (3,4), (5,6), (7,blank), got \(sim7)"
     )
 
-    // 5. 3-page Short-Edge RearFaceUp (180 deg rotation) + FrontFaceDown contrast
+    // 5. 3-page Short-Edge RearFaceUp (0 deg rotation) + FrontFaceDown contrast
     let doc3 = makeSamplePDF(pages: ["PAGE_1", "PAGE_2", "PAGE_3"], size: a4)
     let plan3Short = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .shortEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
     let p3s_2 = roundTrip(plan3Short.pass2Document)
-    assertTrue(p3s_2.page(at: 0)?.rotation == 180 && p3s_2.page(at: 1)?.rotation == 180, "RearFaceUp Short-edge Pass 2 rotation should be 180")
+    assertTrue(p3s_2.page(at: 0)?.rotation == 0 && p3s_2.page(at: 1)?.rotation == 0, "RearFaceUp Short-edge Pass 2 rotation should be 0")
 
     let plan3LaserLong = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .longEdge, flipMode: .frontFaceDown, copies: 1, collate: true)!
     assertTrue(roundTrip(plan3LaserLong.pass2Document).page(at: 0)?.rotation == 0, "FrontFaceDown Long-edge Pass 2 rotation should be 0")
@@ -172,12 +172,12 @@ private func runAllTests() {
     let docLand = makeSamplePDF(pages: ["L1", "L2"], size: a4Land)
     let planLandLong = PDFDuplexPlanner.buildSplitPlan(source: docLand, duplexMode: .longEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
     let pll_2 = roundTrip(planLandLong.pass2Document)
-    assertTrue(pll_2.page(at: 0)?.rotation == 0, "Landscape RearFaceUp long-edge should rotate 0")
+    assertTrue(pll_2.page(at: 0)?.rotation == 180, "Landscape RearFaceUp long-edge should rotate 180")
     let lBox = pll_2.page(at: 0)!.bounds(for: .mediaBox)
     assertTrue(abs(lBox.width - a4Land.width) < 0.5 && abs(lBox.height - a4Land.height) < 0.5, "Landscape bounds must be preserved")
 
     let planLandShort = PDFDuplexPlanner.buildSplitPlan(source: docLand, duplexMode: .shortEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
-    assertTrue(roundTrip(planLandShort.pass2Document).page(at: 0)?.rotation == 180, "Landscape RearFaceUp short-edge should rotate 180")
+    assertTrue(roundTrip(planLandShort.pass2Document).page(at: 0)?.rotation == 0, "Landscape RearFaceUp short-edge should rotate 0")
 
     print("ALL 7 TEST SUITES PASSED!")
 }

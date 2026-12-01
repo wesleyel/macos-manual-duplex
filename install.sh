@@ -65,8 +65,11 @@ if [[ -z "$DISPLAY_NAME" ]]; then
     DISPLAY_NAME="${CLEAN_NAME} (手动双面)"
 fi
 
-if [[ ! -x "$ROOT_DIR/build/manualduplex" ]] || [[ ! -d "$ROOT_DIR/build/ManualDuplexPrompt.app" ]]; then
-    echo "Building driver binaries..."
+echo "Building latest driver binaries..."
+rm -rf "$ROOT_DIR/build"
+if [[ -n "${SUDO_USER:-}" ]]; then
+    sudo -u "$SUDO_USER" "$ROOT_DIR/build.sh"
+else
     "$ROOT_DIR/build.sh"
 fi
 
