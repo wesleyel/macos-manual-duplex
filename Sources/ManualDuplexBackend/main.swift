@@ -227,8 +227,8 @@ private func waitForUserPrompt(
 
     try? fm.createDirectory(atPath: DuplexPaths.pendingDir, withIntermediateDirectories: true)
     try? fm.createDirectory(atPath: DuplexPaths.responsesDir, withIntermediateDirectories: true)
-    try? fm.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: DuplexPaths.pendingDir)
-    try? fm.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: DuplexPaths.responsesDir)
+    try? fm.setAttributes([.posixPermissions: 0o777], ofItemAtPath: DuplexPaths.pendingDir)
+    try? fm.setAttributes([.posixPermissions: 0o777], ofItemAtPath: DuplexPaths.responsesDir)
 
     try? fm.removeItem(atPath: responsePath)
 

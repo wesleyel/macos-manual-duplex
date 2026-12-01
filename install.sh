@@ -97,10 +97,11 @@ chown root:wheel "$PPD_DEST"
 chmod 644 "$PPD_DEST"
 cupstestppd "$PPD_DEST"
 
-# 4. Prepare IPC directories
+# 4. Prepare IPC directories (0777 without sticky bit so the GUI agent can unlink handled pending files)
 install -d -m 755 -o root -g wheel "/Library/Application Support/ManualDuplex"
-install -d -m 1777 -o root -g wheel "/Library/Application Support/ManualDuplex/pending"
-install -d -m 1777 -o root -g wheel "/Library/Application Support/ManualDuplex/responses"
+install -d -m 777 -o root -g wheel "/Library/Application Support/ManualDuplex/pending"
+install -d -m 777 -o root -g wheel "/Library/Application Support/ManualDuplex/responses"
+chmod 777 "/Library/Application Support/ManualDuplex/pending" "/Library/Application Support/ManualDuplex/responses"
 
 # 5. Install and load LaunchAgent for the active GUI user
 PLIST_DEST="/Library/LaunchAgents/com.local.manualduplex.ui.plist"

@@ -347,6 +347,7 @@ private final class PromptWindowController: NSWindowController, NSWindowDelegate
     private func finish(with action: PromptResponse.Action) {
         guard !completed else { return }
         completed = true
+        window?.orderOut(nil)
         window?.close()
         completion(action)
     }
@@ -356,6 +357,7 @@ private final class PromptAppDelegate: NSObject, NSApplicationDelegate {
     private let demoMode: Bool
     private var lockFd: Int32 = -1
     private var activeController: PromptWindowController?
+    private var handledTokens: Set<String> = []
 
     init(demoMode: Bool) {
         self.demoMode = demoMode
@@ -417,6 +419,10 @@ private final class PromptAppDelegate: NSObject, NSApplicationDelegate {
             if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
                let req = try? JSONDecoder().decode(PromptRequest.self, from: data)
             {
+                let responsePath = DuplexPaths.responsesDir + "/\(req.token).json"
+                if handledTokens.contains(req.token) || fm.fileExists(atPath: responsePath) {
+                    continue
+                }
                 loaded.append((path, req))
             }
         }
@@ -426,15 +432,20 @@ private final class PromptAppDelegate: NSObject, NSApplicationDelegate {
 
     private func processNextPendingRequest() {
         guard let item = nextPendingRequest() else {
+            activeController = nil
             NSApp.terminate(nil)
             return
         }
 
+        handledTokens.insert(item.request.token)
         NSSound(named: "Glass")?.play()
         showPrompt(for: item.request) { [weak self] action in
             self?.writeResponse(token: item.request.token, action: action)
             try? FileManager.default.removeItem(atPath: item.path)
-            self?.processNextPendingRequest()
+            self?.activeController = nil
+            DispatchQueue.main.async {
+                self?.processNextPendingRequest()
+            }
         }
     }
 
