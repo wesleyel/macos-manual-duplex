@@ -45,6 +45,34 @@ private func pageText(_ doc: PDFDocument, _ idx: Int) -> String {
     return (doc.page(at: idx)?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+/// Simulates Epson L3150 rear-feed, face-up physical stack transformations.
+/// Returns top-to-bottom `(front, back)` pairs after the user turns the finished stack face-up to read.
+private func simulateRearFaceUpStack(plan: DuplexSplitPlan) -> [(front: String, back: String)] {
+    let p1 = roundTrip(plan.pass1Document)
+    let p2 = roundTrip(plan.pass2Document)
+
+    var pass1Pages = (0..<p1.pageCount).map { pageText(p1, $0) }
+    var pass2Pages = (0..<p2.pageCount).map { pageText(p2, $0) }
+
+    // Printer prints according to OutputOrder: Normal prints [0..n-1]; Reverse prints [n-1..0].
+    if plan.pass1OutputOrder == "Reverse" { pass1Pages.reverse() }
+    if plan.pass2OutputOrder == "Reverse" { pass2Pages.reverse() }
+
+    // Pass 1 lands face-up: first printed sheet is at bottom, last printed sheet is on top.
+    // Stack bottom-to-top == pass1Pages. Flipping left-to-right into rear tray puts
+    // the bottom sheet (pass1Pages[0]) at the FRONT (fed 1st) and top sheet at the BACK.
+    let rearTrayOrder = pass1Pages
+
+    // Pass 2 prints onto rearTrayOrder in pass2Pages order, landing face-up (back on top, front down):
+    var trayBottomToTop: [(front: String, back: String)] = []
+    for i in 0..<rearTrayOrder.count {
+        trayBottomToTop.append((front: rearTrayOrder[i], back: pass2Pages[i]))
+    }
+
+    // Turning the whole stack over so front faces UP puts trayBottomToTop[0] on TOP:
+    return trayBottomToTop
+}
+
 private func runAllTests() {
     // 1. Option tokenization & parsing
     let rawOpts = "PageSize=A4 job-uuid=urn:uuid:1234 title=\"My \\\"Doc\\\"\" EPIJ_Qual=303 noCollate sides=one-sided"
@@ -73,54 +101,85 @@ private func runAllTests() {
     let doc4 = makeSamplePDF(pages: ["PAGE_1", "PAGE_2", "PAGE_3", "PAGE_4"], size: a4)
     assertTrue(PDFDuplexPlanner.buildSplitPlan(source: doc4, duplexMode: .off, flipMode: .rearFaceUp, copies: 1, collate: true) == nil, "Duplex off should bypass split")
 
-    // 3. 4-page Long-Edge RearFaceUp
+    // 3. 4-page Long-Edge RearFaceUp: Normal output order + 180 deg rotation on Pass 2
     let plan4 = PDFDuplexPlanner.buildSplitPlan(source: doc4, duplexMode: .longEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
     assertTrue(plan4.hasTrailingBlank == false, "4 pages should not have trailing blank")
-    assertTrue(plan4.pass1OutputOrder == "Reverse" && plan4.pass2OutputOrder == "Reverse", "RearFaceUp must use Reverse output order")
+    assertTrue(plan4.pass1OutputOrder == "Normal" && plan4.pass2OutputOrder == "Normal", "RearFaceUp must use Normal output order for natural reading stack")
     let p4_1 = roundTrip(plan4.pass1Document)
     let p4_2 = roundTrip(plan4.pass2Document)
     assertTrue(p4_1.pageCount == 2 && p4_2.pageCount == 2, "Expected 2 sheets each")
     assertTrue(pageText(p4_1, 0) == "PAGE_1" && pageText(p4_1, 1) == "PAGE_3", "Pass 1 should be [1, 3]")
     assertTrue(pageText(p4_2, 0) == "PAGE_2" && pageText(p4_2, 1) == "PAGE_4", "Pass 2 should be [2, 4]")
-    assertTrue(p4_2.page(at: 0)?.rotation == 0 && p4_2.page(at: 1)?.rotation == 0, "Long-edge Pass 2 rotation should be 0")
+    assertTrue(p4_2.page(at: 0)?.rotation == 180 && p4_2.page(at: 1)?.rotation == 180, "RearFaceUp Long-edge Pass 2 rotation should be 180")
+    let sim4 = simulateRearFaceUpStack(plan: plan4)
+    assertTrue(sim4.count == 2 && sim4[0] == ("PAGE_1", "PAGE_2") && sim4[1] == ("PAGE_3", "PAGE_4"), "4-page stack must be in natural order [(1,2),(3,4)]")
 
-    // 4. 3-page Short-Edge RearFaceUp (blank padding + 180° rotation)
-    let doc3 = makeSamplePDF(pages: ["PAGE_1", "PAGE_2", "PAGE_3"], size: a4)
-    let plan3 = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .shortEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
-    assertTrue(plan3.hasTrailingBlank == true, "3 pages should have trailing blank")
-    let p3_1 = roundTrip(plan3.pass1Document)
-    let p3_2 = roundTrip(plan3.pass2Document)
-    assertTrue(p3_1.pageCount == 2 && p3_2.pageCount == 2, "Expected 2 sheets in Pass 1 & Pass 2")
-    assertTrue(pageText(p3_1, 0) == "PAGE_1" && pageText(p3_1, 1) == "PAGE_3", "Pass 1 should be [1, 3]")
-    assertTrue(pageText(p3_2, 0) == "PAGE_2" && pageText(p3_2, 1) == "", "Pass 2 should be [2, blank]")
-    assertTrue(p3_2.page(at: 0)?.rotation == 180 && p3_2.page(at: 1)?.rotation == 180, "Short-edge Pass 2 rotation should be 180")
-    let blankBox = p3_2.page(at: 1)!.bounds(for: .mediaBox)
+    // 4. 7-page Long-Edge RearFaceUp (exact user scenario)
+    let doc7 = makeSamplePDF(pages: ["P1", "P2", "P3", "P4", "P5", "P6", "P7"], size: a4)
+    let plan7 = PDFDuplexPlanner.buildSplitPlan(source: doc7, duplexMode: .longEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
+    assertTrue(plan7.hasTrailingBlank == true, "7 pages should have trailing blank")
+    let p7_2 = roundTrip(plan7.pass2Document)
+    assertTrue(p7_2.pageCount == 4, "7 pages needs 4 sheets")
+    assertTrue(p7_2.page(at: 3)?.rotation == 180, "Blank trailing page rotation should be 180")
+    let blankBox = p7_2.page(at: 3)!.bounds(for: .mediaBox)
     assertTrue(abs(blankBox.width - a4.width) < 0.5 && abs(blankBox.height - a4.height) < 0.5, "Blank page size must match A4, got \(blankBox)")
+    let sim7 = simulateRearFaceUpStack(plan: plan7)
+    assertTrue(
+        sim7.count == 4 &&
+        sim7[0] == ("P1", "P2") &&
+        sim7[1] == ("P3", "P4") &&
+        sim7[2] == ("P5", "P6") &&
+        sim7[3] == ("P7", ""),
+        "7-page stack must read top-to-bottom as (1,2), (3,4), (5,6), (7,blank), got \(sim7)"
+    )
 
-    // 5. 3-page x 2 copies Collated vs Uncollated
+    // 5. 3-page Short-Edge RearFaceUp (0 deg rotation) + FrontFaceDown contrast
+    let doc3 = makeSamplePDF(pages: ["PAGE_1", "PAGE_2", "PAGE_3"], size: a4)
+    let plan3Short = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .shortEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
+    let p3s_2 = roundTrip(plan3Short.pass2Document)
+    assertTrue(p3s_2.page(at: 0)?.rotation == 0 && p3s_2.page(at: 1)?.rotation == 0, "RearFaceUp Short-edge Pass 2 rotation should be 0")
+
+    let plan3LaserLong = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .longEdge, flipMode: .frontFaceDown, copies: 1, collate: true)!
+    assertTrue(roundTrip(plan3LaserLong.pass2Document).page(at: 0)?.rotation == 0, "FrontFaceDown Long-edge Pass 2 rotation should be 0")
+    let plan3LaserShort = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .shortEdge, flipMode: .frontFaceDown, copies: 1, collate: true)!
+    assertTrue(roundTrip(plan3LaserShort.pass2Document).page(at: 0)?.rotation == 180, "FrontFaceDown Short-edge Pass 2 rotation should be 180")
+
+    // 6. 3-page x 2 copies Collated vs Uncollated on RearFaceUp
     let plan3c = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .longEdge, flipMode: .rearFaceUp, copies: 2, collate: true)!
-    let p3c_1 = roundTrip(plan3c.pass1Document)
-    let p3c_2 = roundTrip(plan3c.pass2Document)
-    assertTrue(p3c_1.pageCount == 4 && p3c_2.pageCount == 4, "2 copies of 3 pages should be 4 sheets per pass")
-    assertTrue((0..<4).map { pageText(p3c_1, $0) } == ["PAGE_1", "PAGE_3", "PAGE_1", "PAGE_3"], "Collated Pass 1 mismatch")
-    assertTrue((0..<4).map { pageText(p3c_2, $0) } == ["PAGE_2", "", "PAGE_2", ""], "Collated Pass 2 mismatch")
+    let sim3c = simulateRearFaceUpStack(plan: plan3c)
+    assertTrue(
+        sim3c.count == 4 &&
+        sim3c[0] == ("PAGE_1", "PAGE_2") &&
+        sim3c[1] == ("PAGE_3", "") &&
+        sim3c[2] == ("PAGE_1", "PAGE_2") &&
+        sim3c[3] == ("PAGE_3", ""),
+        "Collated 2-copy stack mismatch: \(sim3c)"
+    )
 
     let plan3u = PDFDuplexPlanner.buildSplitPlan(source: doc3, duplexMode: .longEdge, flipMode: .rearFaceUp, copies: 2, collate: false)!
-    let p3u_1 = roundTrip(plan3u.pass1Document)
-    let p3u_2 = roundTrip(plan3u.pass2Document)
-    assertTrue((0..<4).map { pageText(p3u_1, $0) } == ["PAGE_1", "PAGE_1", "PAGE_3", "PAGE_3"], "Uncollated Pass 1 mismatch")
-    assertTrue((0..<4).map { pageText(p3u_2, $0) } == ["PAGE_2", "PAGE_2", "", ""], "Uncollated Pass 2 mismatch")
+    let sim3u = simulateRearFaceUpStack(plan: plan3u)
+    assertTrue(
+        sim3u.count == 4 &&
+        sim3u[0] == ("PAGE_1", "PAGE_2") &&
+        sim3u[1] == ("PAGE_1", "PAGE_2") &&
+        sim3u[2] == ("PAGE_3", "") &&
+        sim3u[3] == ("PAGE_3", ""),
+        "Uncollated 2-copy stack mismatch: \(sim3u)"
+    )
 
-    // 6. Landscape Short-Edge
+    // 7. Landscape Long-Edge & Short-Edge on RearFaceUp
     let a4Land = CGSize(width: 841.8, height: 595.2)
     let docLand = makeSamplePDF(pages: ["L1", "L2"], size: a4Land)
-    let planLand = PDFDuplexPlanner.buildSplitPlan(source: docLand, duplexMode: .shortEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
-    let pl_2 = roundTrip(planLand.pass2Document)
-    assertTrue(pl_2.page(at: 0)?.rotation == 180, "Landscape short-edge should rotate 180")
-    let lBox = pl_2.page(at: 0)!.bounds(for: .mediaBox)
+    let planLandLong = PDFDuplexPlanner.buildSplitPlan(source: docLand, duplexMode: .longEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
+    let pll_2 = roundTrip(planLandLong.pass2Document)
+    assertTrue(pll_2.page(at: 0)?.rotation == 180, "Landscape RearFaceUp long-edge should rotate 180")
+    let lBox = pll_2.page(at: 0)!.bounds(for: .mediaBox)
     assertTrue(abs(lBox.width - a4Land.width) < 0.5 && abs(lBox.height - a4Land.height) < 0.5, "Landscape bounds must be preserved")
 
-    print("ALL 6 TEST SUITES PASSED!")
+    let planLandShort = PDFDuplexPlanner.buildSplitPlan(source: docLand, duplexMode: .shortEdge, flipMode: .rearFaceUp, copies: 1, collate: true)!
+    assertTrue(roundTrip(planLandShort.pass2Document).page(at: 0)?.rotation == 0, "Landscape RearFaceUp short-edge should rotate 0")
+
+    print("ALL 7 TEST SUITES PASSED!")
 }
 
 @main

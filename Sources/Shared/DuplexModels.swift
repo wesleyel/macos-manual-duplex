@@ -353,14 +353,15 @@ public enum PDFDuplexPlanner {
     /// Splits a single-copy source PDF into Pass 1 (front sheets) and Pass 2 (back sheets).
     ///
     /// - RearFaceUp (e.g. Epson L3150):
-    ///   Both passes use `OutputOrder=Reverse` so Page 1 lands on top of the output tray.
-    ///   User flips the stack left-to-right (like turning a book page) and feeds front-edge first.
-    ///   Long-edge binding (`DuplexNoTumble`): 0 deg extra rotation on Pass 2.
-    ///   Short-edge binding (`DuplexTumble`): 180 deg rotation on Pass 2.
+    ///   Both passes use `OutputOrder=Normal` (1,3,5,7 then 2,4,6,Blank) so Sheet 1 lands at the
+    ///   bottom of the face-up output tray and Sheet N lands on top; flipping the finished stack
+    ///   over to read face-up puts Sheet 1 (1/2) on top in natural reading order.
+    ///   Following the visual left-to-right flip guide (keeping printed top at top when feeding):
+    ///   Long-edge binding (`DuplexNoTumble`): 180 deg rotation on Pass 2.
+    ///   Short-edge binding (`DuplexTumble`): 0 deg rotation on Pass 2.
     ///
     /// - FrontFaceDown (cassette laser printer):
-    ///   Both passes use `OutputOrder=Normal` so Page 1 lands at the bottom of the face-down tray
-    ///   and feeds first when returned to the cassette.
+    ///   Both passes use `OutputOrder=Normal`.
     ///   Long-edge binding: 0 deg rotation; Short-edge binding: 180 deg rotation.
     public static func buildSplitPlan(
         source: PDFDocument,
@@ -373,7 +374,13 @@ public enum PDFDuplexPlanner {
         guard pageCount >= 2, duplexMode != .off else { return nil }
 
         let safeCopies = max(1, copies)
-        let rotatePass2 = (duplexMode == .shortEdge)
+        let rotatePass2: Bool
+        switch flipMode {
+        case .rearFaceUp:
+            rotatePass2 = (duplexMode == .longEdge)
+        case .frontFaceDown:
+            rotatePass2 = (duplexMode == .shortEdge)
+        }
         let isOdd = (pageCount % 2 == 1)
 
         // Build per-sheet front/back pairs for one copy
@@ -413,7 +420,7 @@ public enum PDFDuplexPlanner {
             }
         }
 
-        let outputOrder = (flipMode == .rearFaceUp) ? "Reverse" : "Normal"
+        let outputOrder = "Normal"
 
         return DuplexSplitPlan(
             pass1Document: pass1Doc,

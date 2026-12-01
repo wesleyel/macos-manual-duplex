@@ -25,7 +25,7 @@ private final class PaperFlipDiagramView: NSView {
 
         let steps: [(title: String, subtitle: String)] = flipMode == .rearFaceUp
             ? [
-                ("1. 取出纸叠", "第 1 页在最上方\n文字朝上"),
+                ("1. 取出纸叠", "整叠直接取出\n无需调整页序"),
                 ("2. 左右翻面", "像翻书一样左右翻转\n切勿上下掉头"),
                 ("3. 放回进纸槽", "空白面朝向自己\n直立放入后槽"),
             ]
